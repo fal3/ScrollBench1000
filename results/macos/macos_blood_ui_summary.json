@@ -1,0 +1,22 @@
+{
+  "platform": "macos",
+  "stack": "macos_blood_ui",
+  "display_max_fps": 60,
+  "rows": 1000,
+  "duration_s": 8.004608,
+  "frames": 1297,
+  "fps": 162.0317,
+  "frame_p50_ms": 6.0553,
+  "frame_p95_ms": 6.3842,
+  "frame_p99_ms": 11.8812,
+  "frame_max_ms": 15.0893,
+  "work_p50_ms": 0.1596,
+  "work_p95_ms": 0.3023,
+  "work_p99_ms": 0.3712,
+  "hitches_120hz": 21,
+  "hitches_60hz": 0,
+  "polls_completed": 32,
+  "peak_host_mib": 275.1728,
+  "peak_total_mib": 275.1728,
+  "cpu_percent": 20.4617
+}

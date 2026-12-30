@@ -1,0 +1,393 @@
+namespace blood_ui
+
+extern service MetricsC {
+    fn rss_mib() -> f64 = "sb_rss_mib"
+    fn cpu_s() -> f64 = "sb_cpu_s"
+    fn cos(x: f64) -> f64 = "sb_cos"
+    fn write_results(
+        out_dir: std.ffi.CStr,
+        platform: std.ffi.CStr,
+        stack_name: std.ffi.CStr,
+        dts: [f64],
+        works: [f64],
+        duration_s: f64,
+        polls_completed: i32,
+        peak_rss_mib: f64,
+        cpu_percent: f64,
+        display_max_fps: i32
+    ) -> i32 = "sb_write_results"
+}
+
+@derive(std.Json)
+struct FeedRowDTO {
+    id: u64
+    symbol: str
+    title: str
+    subtitle: str
+    price: f64
+    delta: f64
+    avatar: u64
+}
+
+@derive(std.Json)
+struct FeedResponse {
+    tick: u64
+    rows: Vec<FeedRowDTO>
+}
+
+@derive(std.Json)
+struct PollUpdateDTO {
+    id: u64
+    price: f64
+    delta: f64
+    subtitle: str
+}
+
+@derive(std.Json)
+struct PollResponse {
+    tick: u64
+    updates: Vec<PollUpdateDTO>
+}
+
+struct RowItem {
+    id: u64
+    title: str
+    subtitle: str
+    price_str: str
+    delta_str: str
+    positive: bool
+    avatar: u64
+}
+
+@derive(Copy, Eq)
+enum Msg { Nop }
+
+struct BenchApp {
+    rows: Vec<RowItem>
+    avatars: Vec<ui.ImageId>
+    vlist: ui.VList
+}
+
+priv fn fmt_cents(v: f64, signed: bool) -> str {
+    let neg = v < 0.0
+    let abs_v = if neg { -v } else { v }
+    let scaled = (abs_v * 100.0 + 0.5).to_u64()
+    let whole = scaled / 100u64
+    let frac = scaled % 100u64
+    let frac_str = if frac < 10u64 { "0$frac" } else { "$frac" }
+    if signed {
+        if neg { "-$whole.$frac_str%" } else { "+$whole.$frac_str%" }
+    } else {
+        "$$$whole.$frac_str"
+    }
+}
+
+priv fn http_get_body(path: str) -> Vec<u8> needs { std.sys.Net } fails { std.sys.IoError, std.Malformed } {
+    let addr = std.sys.SocketAddr.localhost(8787u16)
+    let fd = std.sys.Net.connect(addr, .None)?
+    defer std.sys.Net.close_quiet(move fd)
+
+    let req = "GET $path HTTP/1.1\r\nHost: 127.0.0.1:8787\r\nConnection: close\r\n\r\n"
+    std.sys.Net.send(fd, std.bytes.of_str(req).view_of())?
+
+    let buf = std.bytes.Bytes.with_capacity(4096u64)
+    loop () {
+        let n = std.sys.Net.recv(fd, mut buf)?
+        if n == 0u64 { break }
+        continue()
+    }
+
+    let raw = std.bytes.Bytes.into_vec(move buf)
+    let n = raw.len()
+    let body_start: u64 = 0u64
+    let found = false
+    let i: u64 = 0u64
+    while i + 3u64 < n {
+        if raw[i] == 13u8 && raw[i + 1u64] == 10u8 && raw[i + 2u64] == 13u8 && raw[i + 3u64] == 10u8 {
+            body_start = i + 4u64
+            found = true
+            break
+        }
+        i += 1u64
+    }
+    if !found { fail std.Malformed { at: 0u64 } }
+    raw.slice(body_start, n)
+}
+
+priv fn draw(s: BenchApp, mut v: ui.View<Msg>) {
+    let bg_root = ui.Color.srgb(13u8, 21u8, 43u8, 1.0)
+    let bg_row = ui.Color.srgb(18u8, 28u8, 56u8, 1.0)
+    let border_col = ui.Color.srgb(53u8, 69u8, 108u8, 0.35)
+    let white = ui.Color.srgb(245u8, 248u8, 255u8, 1.0)
+    let muted = ui.Color.srgb(176u8, 193u8, 222u8, 1.0)
+    let mint = ui.Color.srgb(105u8, 245u8, 209u8, 1.0)
+    let mint_bg = ui.Color.srgb(105u8, 245u8, 209u8, 0.16)
+    let crimson = ui.Color.srgb(255u8, 82u8, 108u8, 1.0)
+    let crimson_bg = ui.Color.srgb(255u8, 82u8, 108u8, 0.16)
+
+    let root_st = v.style(ui.Style { bg: .Some(bg_root) })
+    let row_st = v.style(ui.Style {
+        bg: .Some(bg_row)
+        pad: ui.Insets.xy(14.0, 12.0)
+        border_w: 1.0
+        border: .Some(border_col)
+    })
+    let meta_st = v.style(ui.Style { clip_children: true })
+    let title_st = v.style(ui.Style { font: ui.Font.sized(14.0, ui.FACE_SEMIBOLD), color: .Some(white) })
+    let sub_st = v.style(ui.Style { font: ui.Font.sized(11.0, ui.FACE_MONO), color: .Some(muted) })
+    let price_st = v.style(ui.Style { font: ui.Font.sized(14.0, ui.FACE_SEMIBOLD), color: .Some(white) })
+    let pos_pill_st = v.style(ui.Style {
+        bg: .Some(mint_bg)
+        radius: 6.0
+        pad: ui.Insets.xy(8.0, 2.0)
+    })
+    let neg_pill_st = v.style(ui.Style {
+        bg: .Some(crimson_bg)
+        radius: 6.0
+        pad: ui.Insets.xy(8.0, 2.0)
+    })
+    let pos_txt_st = v.style(ui.Style { font: ui.Font.sized(11.0, ui.FACE_SEMIBOLD), color: .Some(mint) })
+    let neg_txt_st = v.style(ui.Style { font: ui.Font.sized(11.0, ui.FACE_SEMIBOLD), color: .Some(crimson) })
+
+    let shown = s.vlist.shown()
+    v.list("feed", ui.Box { w: .Fill, h: .Fill, style: root_st }, shown) { mut v =>
+        for r in shown.first..shown.end {
+            let item = s.rows[r]
+            let img = s.avatars[item.avatar % 64u64]
+            v.row_ix(r, ui.Box { w: .Fill, h: .Fixed { pt: 72.0 }, gap: 12.0, align: .Center, style: row_st }) { mut v =>
+                v.image("av", ui.Size { w: 48.0, h: 48.0 }, img)
+                v.col("meta", ui.Box { w: .Fill, h: .Hug, gap: 4.0, style: meta_st }) { mut v =>
+                    v.text("t", item.title, title_st)
+                    v.text("s", item.subtitle, sub_st)
+                }
+                v.col("right", ui.Box { w: .Fixed { pt: 92.0 }, h: .Hug, gap: 4.0, align: .End }) { mut v =>
+                    v.text("p", item.price_str, price_st)
+                    let pill_st = if item.positive { pos_pill_st } else { neg_pill_st }
+                    let dtxt_st = if item.positive { pos_txt_st } else { neg_txt_st }
+                    v.row("dbox", ui.Box { w: .Hug, h: .Hug, style: pill_st }) { mut v =>
+                        v.text("d", item.delta_str, dtxt_st)
+                    }
+                }
+            }
+        }
+    }
+}
+
+priv fn on(mut _s: BenchApp, move _msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    move cmds
+}
+
+priv fn run_bench() -> u8 needs { ui.WindowHost, std.sys.Net, std.sys.Clock, std.sys.Env, std.tasks.Tasks, MetricsC } {
+    let args = std.os.args()
+    let out_dir = if args.len() > 0u64 { args[0] } else { "results/macos" }
+
+    // 1. Fetch initial 1,000-row JSON feed over loopback HTTP
+    let feed_bytes = http_get_body("/api/feed") catch { _ => return 10u8 }
+    let feed_str = std.text.from_utf8(feed_bytes) catch { _ => return 11u8 }
+    let feed = std.json.decode<FeedResponse>(feed_str) catch { _ => return 12u8 }
+
+    let rows: Vec<RowItem> = Vec.with_capacity<RowItem>(feed.rows.len())
+    for dto in feed.rows {
+        rows.push(RowItem {
+            id: dto.id
+            title: dto.title.clone()
+            subtitle: dto.subtitle.clone()
+            price_str: fmt_cents(dto.price, false)
+            delta_str: fmt_cents(dto.delta, true)
+            positive: dto.delta >= 0.0
+            avatar: dto.avatar
+        })
+    }
+
+    // 2. Open native macOS Metal window (430 x 860 pt)
+    let sh = ui.Window.open(430.0, 860.0, "Blood Native UI (Metal) · 1,000 Rows", .Dark, ui.SurfaceMode.Standard {})
+    if !sh.is_open() { return 2u8 }
+    defer sh.close()
+
+    // 3. Fetch & decode all 64 real PNG avatars using Blood's image decoder and upload to Metal
+    let avatars: Vec<ui.ImageId> = Vec.with_capacity<ui.ImageId>(64u64)
+    for i in 0u64..64u64 {
+        let png_bytes = http_get_body("/api/avatar/$i.png") catch { _ => return 13u8 }
+        let decoded = image.decode(png_bytes.view_of(), image.Caps.default()) catch { _ => return 14u8 }
+        let img_id = sh.upload_image(decoded.pixels.view_of(), decoded.w.to_u64(), decoded.h.to_u64())
+        avatars.push(img_id)
+    }
+
+    // 4. Build Fenwick-tree virtualized list (1,000 rows x 72 pt)
+    let row_h_units = ui.engine.height_units(72.0)
+    let heights: Vec<i64> = Vec.filled<i64>(rows.len(), row_h_units)
+    let heads: Vec<bool> = Vec.filled<bool>(rows.len(), false)
+    let vlist = ui.VList.from(rows.len(), 0u64, heights, heads, 860.0, 144.0)
+
+    let app = BenchApp { rows: move rows, avatars: move avatars, vlist: move vlist }
+    let w = ui.Scene.open<Msg>(1024u64, 430.0, 860.0)
+    let ev: buf<ui.engine.HostEvent> = std.buf.filled<ui.engine.HostEvent>(32u64, ui.engine.HostEvent { kind: 0u32, mods: 0u32, a: 0, b: 0, t_ns: 0u64 })
+    let text = ui.OutlineText { advance: 8.5 }
+
+    // Initial render
+    let init_kind = w.step_with(app, mut sh, text, draw)
+    if !(init_kind is ui.engine.FrameKind.Idle) {
+        let _ = sh.present(mut w, init_kind, true)
+    }
+
+    // 5. Spawn concurrent 250ms HTTP poller sending decoded deltas over Channel
+    let ch = std.sync.Channel.new<PollResponse>(16u64)
+    let stop_flag = std.sync.Atomic.new<bool>(false)
+
+    let dts: Vec<f64> = Vec.with_capacity<f64>(2048u64)
+    let works: Vec<f64> = Vec.with_capacity<f64>(2048u64)
+    let polls_completed: i32 = 0
+    let peak_rss: f64 = MetricsC.rss_mib()
+    let duration_s: f64 = 0.0
+    let cpu_pct: f64 = 0.0
+
+    scope {
+        let poller = fork {
+            let tick: u64 = 0u64
+            while !stop_flag.load(std.sync.Ordering.Relaxed) {
+                std.sys.Clock.sleep(std.time.millis(250))
+                if stop_flag.load(std.sync.Ordering.Relaxed) { break }
+                tick += 1u64
+                let parsed: Option<PollResponse> = try {
+                    let b = http_get_body("/api/poll?tick=$tick")?
+                    let s = std.text.from_utf8(b)?
+                    let p = std.json.decode<PollResponse>(s)?
+                    .Some(move p)
+                } catch { _ => .None }
+                match move parsed {
+                    .Some(resp) => { let _ = ch.try_send(move resp) }
+                    .None => ()
+                }
+            }
+        }
+
+        let start_all_ns = std.sys.Clock.now()
+        let warmup_ns: u64 = 1_000_000_000u64
+        let bench_ns: u64 = 8_000_000_000u64
+        let max_y: f64 = 72_000.0 - 860.0
+        let measuring = false
+        let bench_start_ns: u64 = 0u64
+        let last_frame_ns: u64 = 0u64
+        let cpu_start: f64 = 0.0
+
+        let open = true
+        while open {
+            let n_ev = {
+                let into: [ui.engine.HostEvent] = std.buf.slice_mut<ui.engine.HostEvent>(mut ev, 0u64, 32u64)
+                sh.poll(16u64, mut into)
+            }
+            let saw_tick = false
+            for ei in 0u64..n_ev {
+                let e = ev[ei]
+                if e.kind == ui.engine.EV_QUIT { open = false }
+                if e.kind == ui.engine.EV_TICK { saw_tick = true }
+            }
+            if !open { break }
+
+            // Drain any completed 250ms HTTP poll batches without blocking UI thread
+            loop () {
+                match ch.try_recv() {
+                    .Ok(resp) => {
+                        for u in resp.updates {
+                            if u.id < app.rows.len() {
+                                app.rows[u.id].subtitle = u.subtitle.clone()
+                                app.rows[u.id].price_str = fmt_cents(u.price, false)
+                                app.rows[u.id].delta_str = fmt_cents(u.delta, true)
+                                app.rows[u.id].positive = u.delta >= 0.0
+                            }
+                        }
+                        if measuring { polls_completed += 1 }
+                        continue()
+                    }
+                    .Err(_) => break
+                }
+            }
+
+            let now_ns = std.sys.Clock.now()
+            if !measuring {
+                if now_ns - start_all_ns >= warmup_ns {
+                    measuring = true
+                    bench_start_ns = now_ns
+                    last_frame_ns = now_ns
+                    cpu_start = MetricsC.cpu_s()
+                    peak_rss = MetricsC.rss_mib()
+                }
+                if saw_tick {
+                    w.invalidate()
+                    let k = w.step_with(app, mut sh, text, draw)
+                    if !(k is ui.engine.FrameKind.Idle) {
+                        let _ = sh.present(mut w, k, true)
+                    }
+                }
+            } else {
+                let elapsed_ns = now_ns - bench_start_ns
+                if elapsed_ns >= bench_ns {
+                    duration_s = elapsed_ns.to_f64() / 1_000_000_000.0
+                    let cpu_end = MetricsC.cpu_s()
+                    cpu_pct = ((cpu_end - cpu_start) / duration_s) * 100.0
+                    let r_end = MetricsC.rss_mib()
+                    if r_end > peak_rss { peak_rss = r_end }
+                    break
+                }
+
+                if saw_tick || n_ev == 0u64 {
+                    let dt_ms = (now_ns - last_frame_ns).to_f64() / 1_000_000.0
+                    last_frame_ns = now_ns
+                    let elapsed_s = elapsed_ns.to_f64() / 1_000_000_000.0
+
+                    let w0_ns = std.sys.Clock.now()
+                    let target_y = max_y * (0.5 - 0.5 * MetricsC.cos(elapsed_s * 1.15))
+                    let _ = app.vlist.scroll_to(ui.engine.units(target_y.to_f32()))
+                    w.invalidate()
+                    let kind = w.step_with(app, mut sh, text, draw)
+                    let work_ms = (std.sys.Clock.now() - w0_ns).to_f64() / 1_000_000.0
+                    if !(kind is ui.engine.FrameKind.Idle) {
+                        let _ = sh.present(mut w, kind, true)
+                    }
+
+                    dts.push(dt_ms)
+                    works.push(work_ms)
+                    if dts.len() % 30u64 == 0u64 {
+                        let cur_rss = MetricsC.rss_mib()
+                        if cur_rss > peak_rss { peak_rss = cur_rss }
+                    }
+                }
+            }
+        }
+
+        stop_flag.store(true, std.sync.Ordering.Relaxed)
+        let _ = std.tasks.Task.join(move poller)
+    }
+    std.sync.Channel.release(move ch)
+
+    let display_hz = w.display_hz().to_i32()
+    let max_fps = if display_hz > 0 { display_hz } else { 60 }
+    provide { std.mem.Arena } {
+        let out_c = std.ffi.CStr.from_str(out_dir) catch { _ => c"results/macos" }
+        let _ = MetricsC.write_results(
+            out_c,
+            c"macos",
+            c"macos_blood_ui",
+            dts.view_of(),
+            works.view_of(),
+            duration_s,
+            polls_completed,
+            peak_rss,
+            cpu_pct,
+            max_fps
+        )
+    }
+    0u8
+}
+
+pub fn main() -> u8 {
+    provide { ui.WindowHost } {
+        provide { std.sys.Host } {
+            provide { std.tasks.PoolTasks } {
+                provide { MetricsC } {
+                    run_bench()
+                }
+            }
+        }
+    }
+}

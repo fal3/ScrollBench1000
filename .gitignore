@@ -1,0 +1,9 @@
+.DS_Store
+build/
+.build/
+.swiftpm/
+macos/swiftui_app/.build/
+tools/ShowcaseRenderer/.build/
+*.xcodeproj
+DerivedData/
+__pycache__/

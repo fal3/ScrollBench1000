@@ -1,0 +1,256 @@
+namespace blood_ios_ui
+
+@derive(std.Json)
+struct FeedRowDTO {
+    id: u64
+    symbol: str
+    title: str
+    subtitle: str
+    price: f64
+    delta: f64
+    avatar: u64
+}
+
+@derive(std.Json)
+struct FeedResponse {
+    tick: u64
+    rows: Vec<FeedRowDTO>
+}
+
+@derive(std.Json)
+struct PollUpdateDTO {
+    id: u64
+    price: f64
+    delta: f64
+    subtitle: str
+}
+
+@derive(std.Json)
+struct PollResponse {
+    tick: u64
+    updates: Vec<PollUpdateDTO>
+}
+
+struct RowItem {
+    id: u64
+    title: str
+    subtitle: str
+    price_str: str
+    delta_str: str
+    positive: bool
+    avatar: u64
+}
+
+@derive(Copy, Eq)
+enum Msg { Nop }
+
+struct AppModel {
+    rows: Vec<RowItem>
+    avatars: Vec<ui.ImageId>
+    vlist: ui.VList
+    hud_fps: u32
+    hud_tick: u32
+    top_inset: f32
+}
+
+struct SurfaceBox {
+    surface: ui.ios.Surface<Msg>
+    model: AppModel
+}
+
+priv fn fmt_cents(v: f64, signed: bool) -> str {
+    let neg = v < 0.0
+    let abs_v = if neg { -v } else { v }
+    let scaled = (abs_v * 100.0 + 0.5).to_u64()
+    let whole = scaled / 100u64
+    let frac = scaled % 100u64
+    let frac_str = if frac < 10u64 { "0$frac" } else { "$frac" }
+    if signed {
+        if neg { "-$whole.$frac_str%" } else { "+$whole.$frac_str%" }
+    } else {
+        "$$$whole.$frac_str"
+    }
+}
+
+priv fn draw(s: AppModel, mut v: ui.View<Msg>) {
+    let bg_root = ui.Color.srgb(13u8, 21u8, 43u8, 1.0)
+    let bg_row = ui.Color.srgb(18u8, 28u8, 56u8, 1.0)
+    let bg_hdr = ui.Color.srgb(13u8, 21u8, 43u8, 0.96)
+    let border_col = ui.Color.srgb(53u8, 69u8, 108u8, 0.35)
+    let white = ui.Color.srgb(245u8, 248u8, 255u8, 1.0)
+    let muted = ui.Color.srgb(176u8, 193u8, 222u8, 1.0)
+    let mint = ui.Color.srgb(105u8, 245u8, 209u8, 1.0)
+    let mint_bg = ui.Color.srgb(105u8, 245u8, 209u8, 0.16)
+    let crimson = ui.Color.srgb(255u8, 82u8, 108u8, 1.0)
+    let crimson_bg = ui.Color.srgb(255u8, 82u8, 108u8, 0.16)
+
+    let root_st = v.style(ui.Style { bg: .Some(bg_root) })
+    let hdr_st = v.style(ui.Style {
+        bg: .Some(bg_hdr)
+        pad: ui.Insets { top: s.top_inset + 8.0, right: 14.0, bottom: 10.0, left: 14.0 }
+        border_w: 1.0
+        border: .Some(border_col)
+    })
+    let hdr_tag_st = v.style(ui.Style { font: ui.Font.sized(13.0, ui.FACE_SEMIBOLD), color: .Some(crimson) })
+    let hdr_meta_st = v.style(ui.Style { font: ui.Font.sized(12.0, ui.FACE_MONO), color: .Some(mint) })
+
+    let row_st = v.style(ui.Style {
+        bg: .Some(bg_row)
+        pad: ui.Insets.xy(14.0, 12.0)
+        border_w: 1.0
+        border: .Some(border_col)
+    })
+    let avatar_st = v.style(ui.Style { radius: 10.0, clip_children: true })
+    let meta_st = v.style(ui.Style { clip_children: true })
+    let title_st = v.style(ui.Style { font: ui.Font.sized(14.0, ui.FACE_SEMIBOLD), color: .Some(white) })
+    let sub_st = v.style(ui.Style { font: ui.Font.sized(11.0, ui.FACE_MONO), color: .Some(muted) })
+    let price_st = v.style(ui.Style { font: ui.Font.sized(14.0, ui.FACE_SEMIBOLD), color: .Some(white) })
+    let pos_pill_st = v.style(ui.Style { bg: .Some(mint_bg), radius: 6.0, pad: ui.Insets.xy(8.0, 2.0) })
+    let neg_pill_st = v.style(ui.Style { bg: .Some(crimson_bg), radius: 6.0, pad: ui.Insets.xy(8.0, 2.0) })
+    let pos_txt_st = v.style(ui.Style { font: ui.Font.sized(11.0, ui.FACE_SEMIBOLD), color: .Some(mint) })
+    let neg_txt_st = v.style(ui.Style { font: ui.Font.sized(11.0, ui.FACE_SEMIBOLD), color: .Some(crimson) })
+
+    v.col("root", ui.Box { w: .Fill, h: .Fill, style: root_st }) { mut v =>
+        v.row("hdr", ui.Box { w: .Fill, h: .Hug, align: .Center, style: hdr_st }) { mut v =>
+            v.text("tag", "BLOOD UI · METAL", hdr_tag_st)
+            v.spacer("sp", ui.Sizing.Fill, ui.Sizing.Fixed { pt: 1.0 })
+            v.text("meta", "${s.hud_fps} FPS · T#${s.hud_tick}", hdr_meta_st)
+        }
+        let shown = s.vlist.shown()
+        v.list("feed", ui.Box { w: .Fill, h: .Fill, style: root_st }, shown) { mut v =>
+            for r in shown.first..shown.end {
+                if r < s.rows.len() {
+                    let item = s.rows[r]
+                    let img = if item.avatar < s.avatars.len() { s.avatars[item.avatar] } else { ui.ImageId.none() }
+                    v.row_ix(r, ui.Box { w: .Fill, h: .Fixed { pt: 72.0 }, gap: 12.0, align: .Center, style: row_st }) { mut v =>
+                        v.image("av", ui.Size { w: 48.0, h: 48.0 }, img)
+                        v.col("meta", ui.Box { w: .Fill, h: .Hug, gap: 4.0, style: meta_st }) { mut v =>
+                            v.text("t", item.title, title_st)
+                            v.text("s", item.subtitle, sub_st)
+                        }
+                        v.col("right", ui.Box { w: .Fixed { pt: 92.0 }, h: .Hug, gap: 4.0, align: .End }) { mut v =>
+                            v.text("p", item.price_str, price_st)
+                            let pill_st = if item.positive { pos_pill_st } else { neg_pill_st }
+                            let dtxt_st = if item.positive { pos_txt_st } else { neg_txt_st }
+                            v.row("dbox", ui.Box { w: .Hug, h: .Hug, style: pill_st }) { mut v =>
+                                v.text("d", item.delta_str, dtxt_st)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@export("blood_ios_create")
+pub fn blood_ios_create(width: f32, height: f32, top_inset: f32) -> u64 {
+    let surf = ui.ios.Surface.new<Msg>(1024u64, .Dark)
+    surf.platform_semantics = false
+    surf.window = ui.Scene.open<Msg>(1024u64, width, height)
+    let list_h = if height > top_inset + 44.0 { height - top_inset - 44.0 } else { height }
+    let heights: Vec<i64> = []
+    let heads: Vec<bool> = []
+    let vlist = ui.VList.from(0u64, 0u64, heights, heads, list_h, 144.0)
+    let avatars: Vec<ui.ImageId> = Vec.filled<ui.ImageId>(64u64, ui.ImageId.none())
+    let model = AppModel {
+        rows: []
+        avatars: move avatars
+        vlist: move vlist
+        hud_fps: 60u32
+        hud_tick: 0u32
+        top_inset: top_inset
+    }
+    let b = SurfaceBox { surface: move surf, model: move model }
+    match std.hot.try_box_new<SurfaceBox>(move b) {
+        .Ok(h) => h
+        .Err(_) => 0u64
+    }
+}
+
+@export("blood_ios_load_feed")
+pub fn blood_ios_load_feed(box_h: u64, json_bytes: [u8], list_height: f32) -> i32 {
+    let .Some(sb) = std.hot.try_box_take<SurfaceBox>(box_h) else { return -1 }
+    let res: i32 = try {
+        let s = std.text.from_utf8_slice(json_bytes)?
+        let feed = std.json.decode<FeedResponse>(s)?
+        let rows: Vec<RowItem> = Vec.with_capacity<RowItem>(feed.rows.len())
+        for dto in feed.rows {
+            rows.push(RowItem {
+                id: dto.id
+                title: dto.title.clone()
+                subtitle: dto.subtitle.clone()
+                price_str: fmt_cents(dto.price, false)
+                delta_str: fmt_cents(dto.delta, true)
+                positive: dto.delta >= 0.0
+                avatar: dto.avatar % 64u64
+            })
+        }
+        let row_h = ui.engine.height_units(72.0)
+        let heights: Vec<i64> = Vec.filled<i64>(rows.len(), row_h)
+        let heads: Vec<bool> = Vec.filled<bool>(rows.len(), false)
+        let count = rows.len()
+        sb.model.rows = move rows
+        sb.model.vlist = ui.VList.from(count, 0u64, heights, heads, list_height, 144.0)
+        sb.surface.window.invalidate()
+        count.to_i32()
+    } catch { _ => -2 }
+    let _ = std.hot.try_box_put<SurfaceBox>(box_h, move sb)
+    res
+}
+
+@export("blood_ios_upload_png")
+pub fn blood_ios_upload_png(box_h: u64, host_h: u64, slot_idx: u32, png_bytes: [u8]) -> i32 needs { ui.WindowHost } {
+    let .Some(sb) = std.hot.try_box_take<SurfaceBox>(box_h) else { return -1 }
+    let res: i32 = try {
+        let decoded = image.decode(png_bytes, image.Caps.default())?
+        let raw_id = ui.WindowHost.image(host_h, 0u64, decoded.pixels.view_of(), decoded.w.to_u64(), decoded.h.to_u64())
+        let idx = slot_idx.to_u64()
+        if idx < sb.model.avatars.len() {
+            sb.model.avatars[idx] = ui.ImageId { raw: raw_id.to_u32() }
+        }
+        raw_id.to_i32()
+    } catch { _ => -2 }
+    let _ = std.hot.try_box_put<SurfaceBox>(box_h, move sb)
+    res
+}
+
+@export("blood_ios_apply_poll")
+pub fn blood_ios_apply_poll(box_h: u64, json_bytes: [u8]) -> i32 {
+    let .Some(sb) = std.hot.try_box_take<SurfaceBox>(box_h) else { return -1 }
+    let res: i32 = try {
+        let s = std.text.from_utf8_slice(json_bytes)?
+        let resp = std.json.decode<PollResponse>(s)?
+        let applied: i32 = 0
+        for u in resp.updates {
+            if u.id < sb.model.rows.len() {
+                sb.model.rows[u.id].subtitle = u.subtitle.clone()
+                sb.model.rows[u.id].price_str = fmt_cents(u.price, false)
+                sb.model.rows[u.id].delta_str = fmt_cents(u.delta, true)
+                sb.model.rows[u.id].positive = u.delta >= 0.0
+                applied += 1
+            }
+        }
+        sb.model.hud_tick = resp.tick.to_u32()
+        sb.surface.window.invalidate()
+        applied
+    } catch { _ => -2 }
+    let _ = std.hot.try_box_put<SurfaceBox>(box_h, move sb)
+    res
+}
+
+@export("blood_ios_render_frame")
+pub fn blood_ios_render_frame(box_h: u64, host_h: u64, scroll_y: f32, fps_display: u32) -> i32 needs { ui.WindowHost } {
+    let .Some(sb) = std.hot.try_box_take<SurfaceBox>(box_h) else { return -1 }
+    sb.model.hud_fps = fps_display
+    let _ = sb.model.vlist.scroll_to(ui.engine.units(scroll_y))
+    sb.surface.window.invalidate()
+    sb.surface.frame_with(sb.model, host_h, draw)
+    let _ = std.hot.try_box_put<SurfaceBox>(box_h, move sb)
+    0
+}
+
+@export("blood_ios_destroy")
+pub fn blood_ios_destroy(box_h: u64) {
+    let _ = std.hot.try_box_drop<SurfaceBox>(box_h)
+}

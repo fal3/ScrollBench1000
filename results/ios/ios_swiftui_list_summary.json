@@ -1,0 +1,22 @@
+{
+  "frames" : 383,
+  "duration_s" : 8.009751249999681,
+  "work_p95_ms" : 24.636904167164175,
+  "frame_p50_ms" : 16.67391666705953,
+  "hitches_60hz" : 136,
+  "peak_host_mib" : 29.845901489257812,
+  "stack" : "ios_swiftui_list",
+  "cpu_percent" : 67.885004543683124,
+  "frame_max_ms" : 46.436083333901479,
+  "display_max_fps" : 60,
+  "work_p99_ms" : 25.73111999896355,
+  "peak_total_mib" : 29.845901489257812,
+  "frame_p95_ms" : 33.351487501022348,
+  "work_p50_ms" : 10.635333333993913,
+  "platform" : "ios_simulator",
+  "hitches_120hz" : 383,
+  "polls_completed" : 30,
+  "frame_p99_ms" : 40.871740833827062,
+  "fps" : 47.816715906129453,
+  "rows" : 1000
+}

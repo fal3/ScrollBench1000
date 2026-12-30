@@ -1,0 +1,22 @@
+{
+  "frame_max_ms" : 7.7627083337574732,
+  "peak_total_mib" : 30.094573974609375,
+  "work_p95_ms" : 0.90879791605402716,
+  "hitches_120hz" : 0,
+  "frame_p95_ms" : 6.0688354157719004,
+  "work_p99_ms" : 1.1826283335176411,
+  "polls_completed" : 32,
+  "duration_s" : 8.0000106249990495,
+  "peak_host_mib" : 30.094573974609375,
+  "fps" : 164.99978085968564,
+  "hitches_60hz" : 0,
+  "frame_p50_ms" : 6.0584166676562745,
+  "platform" : "macos",
+  "frame_p99_ms" : 6.0777833339489007,
+  "frames" : 1320,
+  "rows" : 1000,
+  "cpu_percent" : 42.839980603155851,
+  "stack" : "macos_objc_appkit",
+  "work_p50_ms" : 0.68302083309390582,
+  "display_max_fps" : 165
+}
