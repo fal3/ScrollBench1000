@@ -10,6 +10,14 @@
 
 *Full 30fps 1280×760 video: [`docs/ios-4way-scroll.mp4`](docs/ios-4way-scroll.mp4)*
 
+### Head-to-Head Side-by-Side GIF Matchups
+
+| SwiftUI `List` vs Blood Native UI (Metal) | Obj-C `UITableView` vs Blood Native UI (Metal) |
+| :---: | :---: |
+| ![SwiftUI List vs Blood Native UI](docs/blood-vs-swiftui-list.gif) | ![Obj-C UIKit vs Blood Native UI](docs/blood-vs-objc-uikit.gif) |
+
+![SwiftUI List vs SwiftUI LazyVStack](docs/swiftui-list-vs-lazyvstack.gif)
+
 ## macOS 165Hz (M4 Max) & iOS 27.3 Summary
 
 [![Animated benchmark comparison across macOS 165Hz and iOS 27.3 showing CPU usage, P99 frame time, FPS, hitches, and memory.](docs/scroll-bench-dashboard.gif)](BENCHMARKS.md)

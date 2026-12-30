@@ -239,6 +239,109 @@ private struct FourWayOverlayView: View {
     }
 }
 
+// MARK: - 1b. Two-Way Head-to-Head Video Frame Overlay (760 x 710)
+
+private struct TwoWayCardSide {
+    let title: String
+    let accent: Color
+    let line1: String
+    let line2: String
+    let badge: String
+    let badgeColor: Color
+}
+
+private struct TwoWayOverlayView: View {
+    let tag: String
+    let headline: String
+    let left: TwoWayCardSide
+    let right: TwoWayCardSide
+
+    private let leftX: CGFloat = 40
+    private let rightX: CGFloat = 400
+    private let colW: CGFloat = 320
+    private let videoY: CGFloat = 78
+    private let videoH: CGFloat = 504
+
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            Canvas { ctx, size in
+                var path = Path()
+                path.addRect(CGRect(origin: .zero, size: size))
+                path.addRoundedRect(in: CGRect(x: leftX, y: videoY, width: colW, height: videoH), cornerSize: CGSize(width: 14, height: 14))
+                path.addRoundedRect(in: CGRect(x: rightX, y: videoY, width: colW, height: videoH), cornerSize: CGSize(width: 14, height: 14))
+                ctx.fill(path, with: .color(Pal.bg), style: FillStyle(eoFill: true))
+
+                ctx.stroke(
+                    Path(roundedRect: CGRect(x: leftX, y: videoY, width: colW, height: videoH), cornerRadius: 14),
+                    with: .color(left.accent.opacity(0.75)),
+                    lineWidth: 2
+                )
+                ctx.stroke(
+                    Path(roundedRect: CGRect(x: rightX, y: videoY, width: colW, height: videoH), cornerRadius: 14),
+                    with: .color(right.accent.opacity(0.75)),
+                    lineWidth: 2
+                )
+            }
+
+            VStack(alignment: .leading, spacing: 3) {
+                Text(tag)
+                    .font(.system(size: 11, weight: .bold, design: .monospaced))
+                    .foregroundStyle(Pal.mint)
+                Text(headline)
+                    .font(.system(size: 22, weight: .bold))
+                    .foregroundStyle(Pal.white)
+            }
+            .padding(.leading, 40)
+            .padding(.top, 16)
+
+            // Center VS badge between the two phones
+            Text("VS")
+                .font(.system(size: 12, weight: .heavy, design: .monospaced))
+                .foregroundStyle(Pal.white)
+                .frame(width: 32, height: 32)
+                .background(Pal.card, in: Circle())
+                .overlay(Circle().stroke(Pal.border, lineWidth: 1.5))
+                .offset(x: 364, y: 314)
+
+            sideStatCard(x: leftX, side: left)
+            sideStatCard(x: rightX, side: right)
+        }
+        .frame(width: 760, height: 710)
+    }
+
+    private func sideStatCard(x: CGFloat, side: TwoWayCardSide) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(side.title)
+                .font(.system(size: 14, weight: .bold))
+                .foregroundStyle(side.accent)
+            Text(side.line1)
+                .font(.system(size: 14, weight: .bold, design: .monospaced))
+                .foregroundStyle(Pal.white)
+            HStack {
+                Text(side.line2)
+                    .font(.system(size: 11, weight: .medium, design: .monospaced))
+                    .foregroundStyle(Pal.muted)
+                Spacer()
+                Text(side.badge)
+                    .font(.system(size: 11, weight: .bold, design: .monospaced))
+                    .foregroundStyle(side.badgeColor)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .background(side.badgeColor.opacity(0.16), in: Capsule())
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .frame(width: colW, height: 102, alignment: .topLeading)
+        .background(
+            RoundedRectangle(cornerRadius: 12)
+                .fill(Pal.card)
+                .overlay(RoundedRectangle(cornerRadius: 12).stroke(side.accent.opacity(0.5), lineWidth: 1.2))
+        )
+        .offset(x: x, y: 594)
+    }
+}
+
 // MARK: - 2. Hero Banner (1200 x 360)
 
 private struct HeroView: View {
@@ -508,6 +611,83 @@ struct ShowcaseMain {
             try renderPNG(
                 FourWayOverlayView(objc: iosObjC, swiftList: iosList, blood: iosBlood, wk: iosWK),
                 to: buildDir.appendingPathComponent("overlay_4way.png"),
+                scale: 1.0,
+                opaque: false
+            )
+
+            // Three 2-way head-to-head overlays (760 x 710)
+            try renderPNG(
+                TwoWayOverlayView(
+                    tag: "1,000 LIVE-POLLING ROWS  /  iOS 27.3  /  HEAD-TO-HEAD",
+                    headline: "SwiftUI List vs Blood Native UI (Metal)",
+                    left: TwoWayCardSide(
+                        title: "SwiftUI (List)",
+                        accent: Pal.purple,
+                        line1: String(format: "%.1f FPS  ·  %.1f ms P99", iosList.fps, iosList.frame_p99_ms),
+                        line2: String(format: "%.1f%% CPU · %.1f MiB", iosList.cpu_percent, iosList.peak_total_mib),
+                        badge: "\(iosList.hitches_60hz) hitches",
+                        badgeColor: Pal.crimson
+                    ),
+                    right: TwoWayCardSide(
+                        title: "Blood Native UI (Metal)",
+                        accent: Pal.crimson,
+                        line1: String(format: "%.1f FPS  ·  %.1f ms P99", iosBlood.fps, iosBlood.frame_p99_ms),
+                        line2: String(format: "%.1f%% CPU · %.1f MiB", iosBlood.cpu_percent, iosBlood.peak_total_mib),
+                        badge: "0 hitches",
+                        badgeColor: Pal.mint
+                    )
+                ),
+                to: buildDir.appendingPathComponent("overlay_blood_vs_swiftui.png"),
+                scale: 1.0,
+                opaque: false
+            )
+            try renderPNG(
+                TwoWayOverlayView(
+                    tag: "1,000 LIVE-POLLING ROWS  /  iOS 27.3  /  NATIVE TITANS",
+                    headline: "Obj-C UIKit (UITableView) vs Blood Metal UI",
+                    left: TwoWayCardSide(
+                        title: "Obj-C UIKit (UITableView)",
+                        accent: Pal.blue,
+                        line1: String(format: "%.1f FPS  ·  %.1f ms P99", iosObjC.fps, iosObjC.frame_p99_ms),
+                        line2: String(format: "%.1f%% CPU · %.1f MiB", iosObjC.cpu_percent, iosObjC.peak_total_mib),
+                        badge: "1 hitch",
+                        badgeColor: Pal.blue
+                    ),
+                    right: TwoWayCardSide(
+                        title: "Blood Native UI (Metal)",
+                        accent: Pal.crimson,
+                        line1: String(format: "%.1f FPS  ·  %.1f ms P99", iosBlood.fps, iosBlood.frame_p99_ms),
+                        line2: String(format: "%.1f%% CPU · %.1f MiB", iosBlood.cpu_percent, iosBlood.peak_total_mib),
+                        badge: "0 hitches",
+                        badgeColor: Pal.mint
+                    )
+                ),
+                to: buildDir.appendingPathComponent("overlay_blood_vs_objc.png"),
+                scale: 1.0,
+                opaque: false
+            )
+            try renderPNG(
+                TwoWayOverlayView(
+                    tag: "1,000 LIVE-POLLING ROWS  /  iOS 27.3  /  SWIFTUI SHOWDOWN",
+                    headline: "SwiftUI List vs SwiftUI LazyVStack",
+                    left: TwoWayCardSide(
+                        title: "SwiftUI (List)",
+                        accent: Pal.purple,
+                        line1: String(format: "%.1f FPS  ·  %.1f ms P99", iosList.fps, iosList.frame_p99_ms),
+                        line2: String(format: "%.1f%% CPU · %.1f MiB", iosList.cpu_percent, iosList.peak_total_mib),
+                        badge: "\(iosList.hitches_60hz) hitches",
+                        badgeColor: Pal.crimson
+                    ),
+                    right: TwoWayCardSide(
+                        title: "SwiftUI (LazyVStack)",
+                        accent: Pal.mint,
+                        line1: String(format: "%.1f FPS  ·  %.1f ms P99", iosLazy.fps, iosLazy.frame_p99_ms),
+                        line2: String(format: "%.1f%% CPU · %.1f MiB", iosLazy.cpu_percent, iosLazy.peak_total_mib),
+                        badge: "4 hitches",
+                        badgeColor: Pal.amber
+                    )
+                ),
+                to: buildDir.appendingPathComponent("overlay_list_vs_lazy.png"),
                 scale: 1.0,
                 opaque: false
             )
