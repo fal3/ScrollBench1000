@@ -2,7 +2,15 @@
 
 **ScrollBench1000** benchmarks **Objective-C (`UITableView` / `NSTableView`)**, **SwiftUI (`List` & `LazyVStack`)**, **Blood `v0.0.26` Native UI (`pkg/ui` Metal GPU + Fenwick `VList`)**, and **`WKWebView` (HTML DOM)** scrolling **1,000 live-updating rows** with real 48×48 PNG avatars behind a local 250ms HTTP polling API (400 row mutations/sec) on both **macOS (Apple M4 Max, 165Hz)** and **iOS Simulator (iPhone 18 Pro Max, iOS 27.3)**.
 
-[See the full measurements](BENCHMARKS.md) · [Reproduce on your Mac](#reproduce) · [MIT license](LICENSE)
+[Original baseline measurements](BENCHMARKS.md) · [Mac and simulator repeats](results/trials_v2/summary_report.md) · [Physical iPhone 16 Pro repeats](results/iphone_16_pro/summary_report.md) · [Reproduce](#reproduce) · [MIT license](LICENSE)
+
+## Results index
+
+- Original Mac and simulator recordings and **10 single-run CSVs**: [Mac](results/macos/) / [Simulator](results/ios/). The visuals and tables below show these original baselines, not the repeat medians.
+- **40 additional unrecorded trials**: 25 Mac and 15 simulator [CSV and summary files](results/trials_v2/), [aggregate medians and ranges](results/trials_v2/summary_report.md). Simulator Blood vs List app-process CPU medians: 7.5% vs 72.2% (89.6% lower).
+- **15 physical iPhone 16 Pro trials**: [CSV and summary files](results/iphone_16_pro/), [aggregate medians and ranges](results/iphone_16_pro/summary_report.md). Blood vs List: 28.6% vs 65.1% app-process CPU (56.0% lower), with unequal actual poll counts (32 vs 23–24) and a larger Blood physical memory footprint (109.1 MiB vs 26.8 MiB UIKit). Callback timing is not direct display presentation or energy measurement. The 120 Hz interval is 8.33 ms; counts over 10 ms and over 18 ms are separate thresholds.
+
+The planned workload is the same; completed polling work varies by implementation. Run results characterize these specific implementations, not every app or an isolated language effect. iOS WebKit host-only CPU/memory are not a comparable total.
 
 ## 4-Way Live iOS 27.3 Footage (1,000 Rows + 250ms Live Polling)
 
@@ -18,7 +26,7 @@
 
 ![SwiftUI List vs SwiftUI LazyVStack](docs/swiftui-list-vs-lazyvstack.gif)
 
-## macOS 165Hz (M4 Max) & iOS 27.3 Summary
+## Original single-run macOS 165Hz (M4 Max) & iOS 27.3 Summary
 
 [![Animated benchmark comparison across macOS 165Hz and iOS 27.3 showing CPU usage, P99 frame time, FPS, hitches, and memory.](docs/scroll-bench-dashboard.gif)](BENCHMARKS.md)
 
@@ -48,7 +56,7 @@
 
 ## Key Takeaways
 
-- **Blood Native UI (`pkg/ui` Metal)** had the **lowest CPU on both platforms** (`8.8%` on iOS, `20.5%` on macOS 165Hz — **3.8× to 7.7× lower than SwiftUI `List`**) and `0.16 ms` median layout/draw time on macOS thanks to its Fenwick-tree `VList` and direct Metal rendering.
+- **Blood Native UI (`pkg/ui` Metal)** measured lower app-process CPU than the native comparison stacks in the original baseline (`8.8%` on the iOS simulator, `20.5%` on macOS 165Hz) and `0.16 ms` median layout/draw time on macOS. The Fenwick-tree `VList` and direct Metal rendering are implementation differences, not an isolated causal explanation. iOS WebKit excludes helper processes.
 - **Objective-C (`UITableView` / `NSTableView`)** delivered the tightest frame pacing on both platforms (`6.08 ms` P99 at a locked `165.0 FPS` on macOS; `16.71 ms` P99 on iOS) with ~`25–30 MiB` RAM.
 - **SwiftUI `List`** buckled under simultaneous scrolling + 250ms live `@Observable` mutations on both macOS (`147.4 FPS`, `25.05 ms` P99, `31` severe hitches) and iOS (`47.8 FPS`, `40.87 ms` P99, `136` hitches, `67.9%` CPU). Switching to **`LazyVStack`** recovered smooth FPS at the cost of `41.8%–81.0%` CPU and `70 MiB` RAM on iOS.
 - **`WKWebView` (HTML DOM)** scrolled smoothly once loaded, but its out-of-process WebKit XPC helpers (`WebContent`, `GPU`, `Networking`) brought real macOS memory usage to **`462.2 MiB`** (`15.4×` Objective-C AppKit).
@@ -81,3 +89,9 @@ clang -O2 -fobjc-arc -framework Cocoa -framework WebKit -framework QuartzCore ma
 (cd blood_ios_ui && blood build blood_ios_ui --emit staticlib --emit-header ../build/ios/BloodIOSApp.h --target ios-sim-arm64 -o ../build/ios/libblood_ios_ui.a)
 ./scripts/build-ios-sim.sh
 ```
+
+### Repeated trials (new output directories)
+
+After building the original targets and installing the benchmark app on a **dedicated** simulator, set `SIM_UDID` explicitly and run `./scripts/run-repeated-trials.sh`. The script starts/stops that simulator and a synthetic feed server; do not run on a simulator with work you need active. Set `MAC_TRIALS` / `IOS_TRIALS` if needed. Results are written to a fresh timestamped `results/reproductions/` subdirectory, leaving archived evidence untouched. Do not run the baseline feed server at the same time.
+
+For physical-device reproduction, use your own paired, unlocked test iPhone and development profile. Set `IOS_DEV_TEAM_ID`, `IOS_DEV_SIGN_ID`, and `IOS_DEV_PROFILE` (your local provisioning profile path), then run `./scripts/build-ios-device.sh`. Run `./scripts/run-iphone16pro.sh <DEVICE_UDID> [MAC_LAN_IP]` on a trusted local network; it installs the benchmark app only on the named device and starts a temporary synthetic HTTP feed on port 8787. It copies results into a fresh directory and stops its feed when it exits. No personal identifiers or signing material are included. The sanitized runners were syntax-checked after the recorded trials; the recorded measurements precede these output-path changes.

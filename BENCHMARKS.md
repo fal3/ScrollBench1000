@@ -1,10 +1,12 @@
-# ScrollBench1000 Methodology & Results
+# ScrollBench1000 Original Baseline Methodology & Results
+
+These charts and tables are the original single-run Mac and simulator baselines. See [Mac and simulator repeat report](results/trials_v2/summary_report.md) and [physical iPhone 16 Pro report](results/iphone_16_pro/summary_report.md) for later medians, ranges, and actual poll counts. The real-device runs do not have equal delivered network workloads. Callback cadence is distinct from display presentation, and CPU percentage is not energy use.
 
 Every stack renders the **same 1,000-row live feed** from [`server/feed_server.py`](server/feed_server.py) (`127.0.0.1:8787`):
 
 - **Viewport:** `430 × 860` pt on macOS; full-screen iPhone 18 Pro Max (`440 × 956` pt) on iOS Simulator.
 - **Rows:** 1,000 fixed-height `72 pt` cells (`72,000 pt` total content height). Each cell displays a `48 × 48` RGBA PNG avatar fetched from `/api/avatar/{0..63}.png` (64 unique geometric PNGs decoded by each stack's native decoder — `NSImage`/`UIImage`, Blood's pure `image.decode`, or WebKit), a semibold title, a monospaced subtitle, a right-aligned formatted price, and a colored positive/negative percentage pill.
-- **Live Polling Load:** Every `250 ms`, each client fetches `GET /api/poll?tick=N` asynchronously off the UI thread, parses the JSON delta of **100 mutated rows** (`400` row mutations/second), updates its in-memory model, and triggers live UI updates while scrolling continuously.
+- **Live Polling Load:** The target interval is `250 ms`: each client fetches `GET /api/poll?tick=N` asynchronously off the UI thread, parses the JSON delta of **100 mutated rows** (target `400` row mutations/second; actual completed poll counts differ), updates its in-memory model, and triggers live UI updates while scrolling continuously.
 - **Deterministic Scroll Sweep:** After a `1.0 s` warmup (after initial 1,000 rows + 64 PNGs have loaded), each stack runs an `8.0 s` continuous programmatic sweep driven at display vsync (`CADisplayLink` / `requestAnimationFrame`) along `y(t) = maxY * (0.5 - 0.5 * cos(t * 1.15))`.
 
 ## macOS Native Results (Apple M4 Max · 165Hz Display)
@@ -34,8 +36,8 @@ Every stack renders the **same 1,000-row live feed** from [`server/feed_server.p
 ## Caveats & Transparency
 
 1. **Out-of-process WebKit helpers:** On macOS, `macos_wkwebview` snapshots existing `com.apple.WebKit.*` PIDs before creating `WKWebView` and sums `ri_phys_footprint` and `mach_timebase_info`-scaled CPU time across both the host app (`29.4 MiB`) and its spawned `WebContent`/`GPU`/`Networking` XPC processes (`462.2 MiB` total, `47.5%` CPU). On iOS Simulator, `task_info(TASK_VM_INFO)` only observes the host process (`18.1 MiB`, `5.2%` CPU); WebKit's XPC processes run out-of-process in the Simulator runtime and are explicitly marked out-of-process rather than claiming WebKit uses 18 MiB.
-2. **Blood macOS vs iOS memory footprint:** On macOS desktop, Blood's `pkg/ui` shell preallocates unified-memory Metal offscreen/atlas textures (`275.2 MiB` `ri_phys_footprint`, flat ~`103–111 MB` `ps` RSS with zero leak over time). On iOS (`ui.ios.Surface`), Blood's minimal Metal surface used just **`26.0 MiB`**, matching Objective-C `UITableView` (`25.2 MiB`).
-3. **SwiftUI `List` vs `LazyVStack`:** SwiftUI's `List` is backed by `NSTableView` on macOS and `UICollectionView` on iOS; under frequent `@Observable` row updates + programmatic scroll offset sweeps, it incurred heavy main-thread diffing/reentrancy (`25–41 ms` P99). `LazyVStack` eliminated the hitches on both platforms but retained materialized row views in memory (`70.0 MiB` on iOS) and consumed `41.8%–81.0%` CPU.
+2. **Blood macOS vs iOS memory footprint:** On macOS desktop, Blood's `pkg/ui` shell preallocates unified-memory Metal offscreen/atlas textures (`275.2 MiB` `ri_phys_footprint`, flat ~`103–111 MB` `ps` RSS during the eight-second baseline; this does not establish absence of leaks). On iOS (`ui.ios.Surface`), Blood's minimal Metal surface used just **`26.0 MiB`**, matching Objective-C `UITableView` (`25.2 MiB`).
+3. **SwiftUI `List` vs `LazyVStack`:** SwiftUI's `List` is backed by `NSTableView` on macOS and `UICollectionView` on iOS; under frequent `@Observable` row updates + programmatic scroll offset sweeps, it incurred heavy main-thread diffing/reentrancy (`25–41 ms` P99). `LazyVStack` reduced severe hitches on both platforms but retained materialized row views in memory (`70.0 MiB` on iOS) and consumed `41.8%–81.0%` CPU.
 4. **iOS Simulator vs physical iPhone:** iOS runs were captured on iPhone 18 Pro Max Simulator (iOS 27.3, 60Hz) running on Apple M4 Max; Simulator runs Metal/CoreAnimation through host Apple Silicon rather than a physical iPhone SoC. Separate unrecorded runs produced all metrics in `results/ios/`; the 4-way split-screen video (`docs/ios-4way-scroll.mp4`) was recorded in a separate pass so H.264 capture never skewed timings.
 
 ## Host & Toolchain
